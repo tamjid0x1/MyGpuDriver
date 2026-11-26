@@ -22,7 +22,7 @@ namespace GPU
             uint64_t gttUsage();
             uint32_t gpuTemperature();
             uint32_t gpuClock();
-            bool checkGpuFault(uint64_t *faultAddr = nullptr);
+            bool checkGpuFault(uint64_t& faultAddress);
 
             amdgpu_device_handle getDevice() const { return device; }
             int getFileDescriptor() const { return fileDescriptor; }

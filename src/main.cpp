@@ -1,7 +1,9 @@
 #include <cstdio>
 #include <cstdint>
 #include "GPU/PhysicalDevice.hpp"
-#include "AMD/AmdGpuMemory.hpp"
+#include "AMD/AmdGpuDevice.hpp"
+#include "AMD/AmdGpuMemoryTests.hpp"
+#include "AMD/AmdGpuQueueTests.hpp"
 
 int main()
 {
@@ -33,9 +35,14 @@ int main()
         printf("    supported:    %s\n", properties.supported ? "yes" : "no");
 
         // Prefer a supported discrete GPU, otherwise the first supported one
-        if (properties.supported && (chosen < 0 || !properties.integrated))
+        if (properties.supported && chosen < 0){
             chosen = (int32_t)i;
+        }
+        if (properties.supported && !properties.integrated){
+            chosen = (int32_t)i;
+        }
     }
+
     if (chosen >= 0)
     {
         printf("Using device %d\n", chosen);
@@ -43,42 +50,20 @@ int main()
         GPU::Amd::Device device;
         if (!device.init(devices[chosen].getPath()))
         {
-            return false;
+            delete[] devices;
+            return 1;
         }
 
         device.info.print();
+        printf("\n");
 
-        GPU::Amd::Buffer buffer1;
-        bool ok = buffer1.allocate(device, 8192, 4096, GPU::Amd::BufferDomain::Gtt,
-             (GPU::Amd::BufferAccessFlags)(GPU::Amd::CpuAccessRequired | GPU::Amd::CpuUncachedSpeculativeWriteCombining));
+        // Run full memory test suite
+        GPU::Amd::Tests::runAllMemoryTests(device);
 
-        if (!ok){
-            return false;
-        }
+        // Run full queue test suite
+        GPU::Amd::Tests::runAllQueueTests(device);
 
-        GPU::Amd::VirtualMapping mapping1;
-
-        ok = mapping1.bind(device, buffer1, 4096, 0, 4096, 0, (GPU::Amd::BufferMapFlags)(GPU::Amd::MapReadable | GPU::Amd::MapWritable), GPU::Amd::VirtualAddressRange::None);
-        if (!ok){
-            return false;
-        }
-
-        printf("Allocated GPU Buffer! Virtual Address: 0x%llx\n", (unsigned long long)mapping1.getGpuAddress());
-        uint32_t* ptr = (uint32_t*)mapping1.map();
-        ptr[0] = 0xdeadbeef;
-        printf("Ptr[0] = 0x%x\n", ptr[0]);
-        ok = mapping1.unmap();
-        if (!ok){
-            return false;
-        }
-        ok = mapping1.unbind();
-        if (!ok){
-            return false;
-        }
-        ok = buffer1.destroy();
-        if (!ok){
-            return false;
-        }
+        device.destroy();
     }
     else
     {

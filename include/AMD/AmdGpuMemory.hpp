@@ -1,20 +1,19 @@
 #pragma once
 #include "AmdGpuDevice.hpp"
-#include <amdgpu.h>
-#include <amdgpu_drm.h>
+#include <cstdint>
 
 namespace GPU
 {
     namespace Amd
     {
-        enum BufferMapFlags
+        enum BufferMapFlags : uint32_t
         {
             MapReadable = 1 << 0,
             MapWritable = 1 << 1,
             MapExecutable = 1 << 2,
         };
 
-        enum BufferAccessFlags
+        enum BufferAccessFlags : uint32_t
         {
             None = 0,
             CpuAccessRequired = 1 << 0,
@@ -23,37 +22,101 @@ namespace GPU
             InitializeToZero = 1 << 3
         };
 
-        enum class VirtualAddressRange
+        enum class MemoryType : uint32_t
+        {
+            Default,
+            CacheCoherent,
+            CacheNonCoherent,
+            Uncached,
+        };
+
+        enum class VirtualAddressRange : uint32_t
         {
             None,
             Low,
             High
         };
 
-        enum class BufferDomain
+        enum class BufferDomain : uint32_t
         {
             Gtt,
             Vram,
             GttAndVram
         };
 
+        enum class SharedHandleType : uint32_t
+        {
+            Kms = 1,
+            DmaBufFileDescriptor = 2
+        };
+
+        struct BufferObjectHandle
+        {
+            void *handle = nullptr;
+
+            bool isValid() const
+            {
+                return handle != nullptr;
+            }
+        };
+
+        struct VirtualAddressRangeHandle
+        {
+            void *handle = nullptr;
+
+            bool isValid() const
+            {
+                return handle != nullptr;
+            }
+        };
+
+        struct BufferMetadata
+        {
+            uint64_t flags = 0;
+            uint64_t tilingInfo = 0;
+            uint32_t data[64] = {};
+        };
+
+        struct BufferInfo
+        {
+            uint64_t allocationSizeBytes = 0;
+            uint64_t physicalAlignmentBytes = 0;
+            BufferDomain preferredDomain = BufferDomain::Gtt;
+            uint32_t allocationFlags = 0;
+            BufferMetadata metadata = {};
+        };
+
         class Buffer
         {
         public:
-            void init()
+            void init(Device *device)
             {
+                this->device = device;
             }
-            bool allocate(Device &device, uint64_t size, uint32_t alignment, BufferDomain domain, BufferAccessFlags accessFlags);
+            bool allocate(uint64_t size, uint32_t alignment, BufferDomain domain, BufferAccessFlags accessFlags);
             bool destroy();
+
+            bool waitForIdle(uint64_t timeoutNanoseconds, bool &busy);
+            bool queryInfo(BufferInfo &info);
+            bool exportBuffer(SharedHandleType type, uint32_t &sharedHandle);
+            bool importBuffer(SharedHandleType type, uint32_t sharedHandle);
+
+            void *map();
+            bool unmap();
 
             uint64_t getSize() const
             {
                 return size;
             }
 
-            amdgpu_bo_handle getHandle() const
+            BufferObjectHandle getHandle() const
             {
-                return bufferObjectHandle;
+                return BufferObjectHandle{bufferObjectHandle};
+            }
+
+            Device *getDevice()
+            {
+                return device;
             }
 
             bool isValid() const
@@ -63,43 +126,35 @@ namespace GPU
 
         private:
             Device *device = nullptr;
-            amdgpu_bo_handle bufferObjectHandle = nullptr;
-
-            uint64_t size = 0;
-        };
-
-        class VirtualMapping
-        {
-        public:
-            bool bind(Device &device, Buffer& buffer, uint64_t size, uint64_t bufferOffset, uint32_t alignment,
-                       uint64_t virtualAddress, BufferMapFlags mapFlags, VirtualAddressRange range);
-            bool unbind();
-            
-            void *map();
-            bool unmap();
-
-            uint64_t getGpuAddress() const
-            {
-                return gpuAddress;
-            }
-
-            void *getCpuAddress() const
-            {
-                return cpuAddress;
-            }
-
-            uint64_t getSize() const
-            {
-                return size;
-            }
-
-        private:
-            Buffer buffer;
-            uint64_t bufferOffset = 0;
-            amdgpu_va_handle virtualAddressRangeHandle = nullptr;
-            uint64_t gpuAddress = 0;
+            void *bufferObjectHandle = nullptr;
             void *cpuAddress = nullptr;
+
             uint64_t size = 0;
         };
+
+        namespace VirtualAddressSpace
+        {
+            bool allocateRange(Device &device, uint64_t size, uint32_t alignment,
+                               uint64_t desiredVirtualAddress, VirtualAddressRange range,
+                               uint64_t &allocatedVirtualAddress, VirtualAddressRangeHandle &virtualAddressRangeHandle);
+
+            bool freeRange(VirtualAddressRangeHandle virtualAddressRangeHandle);
+
+            bool map(Device &device, BufferObjectHandle bufferObjectHandle, uint64_t bufferOffset, uint64_t size,
+                     uint64_t virtualAddress, BufferMapFlags mapFlags,
+                     MemoryType memoryType = MemoryType::Default);
+
+            bool unmap(Device &device, BufferObjectHandle bufferObjectHandle, uint64_t bufferOffset, uint64_t size,
+                       uint64_t virtualAddress);
+
+            bool reservePrt(Device &device, uint64_t size, uint64_t virtualAddress,
+                            MemoryType memoryType = MemoryType::Default);
+
+            bool replacePrt(Device &device, BufferObjectHandle bufferObjectHandle, uint64_t bufferOffset, uint64_t size,
+                            uint64_t virtualAddress, BufferMapFlags mapFlags,
+                            MemoryType memoryType = MemoryType::Default);
+
+            bool discardPrt(Device &device, uint64_t size, uint64_t virtualAddress);
+        }
     }
 }

@@ -9,8 +9,8 @@ namespace GPU::Amd
     {
         destroy();
 
-        int fd = open(devPath, O_RDWR);
-        if (fd < 0)
+        int fileDescriptor = open(devPath, O_RDWR);
+        if (fileDescriptor < 0)
         {
             fprintf(stderr, "amd_gpu_device: failed to open %s\n", devPath);
             return false;
@@ -19,14 +19,14 @@ namespace GPU::Amd
         uint32_t major = 0;
         uint32_t minor = 0;
         amdgpu_device_handle handle = nullptr;
-        if (amdgpu_device_initialize(fd, &major, &minor, &handle))
+        if (amdgpu_device_initialize(fileDescriptor, &major, &minor, &handle))
         {
             fprintf(stderr, "amd_gpu_device: amdgpu_device_initialize failed\n");
-            close(fd);
+            close(fileDescriptor);
             return false;
         }
 
-        fileDescriptor = fd;
+        this->fileDescriptor = fileDescriptor;
         device = handle;
         drmMajorVersion = major;
         drmMinorVersion = minor;
@@ -62,8 +62,13 @@ namespace GPU::Amd
         if (!out)
             return false;
 
-        return amdgpu_read_mm_registers(device, regOffset / 4,
-                                        1, 0xffffffff, 0, out) == 0;
+        if (amdgpu_read_mm_registers(device, regOffset / 4,
+                                     1, 0xffffffff, 0, out) < 0)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     uint64_t Device::vramUsage()
@@ -94,16 +99,17 @@ namespace GPU::Amd
         return clock;
     }
 
-    bool Device::checkGpuFault(uint64_t *faultAddr)
+    bool Device::checkGpuFault(uint64_t &faultAddress)
     {
         struct drm_amdgpu_info_gpuvm_fault fault = {};
         int r = amdgpu_query_info(device, AMDGPU_INFO_GPUVM_FAULT,
                                   sizeof(fault), &fault);
         if (r < 0 || !fault.status)
+        {
             return false;
+        }
 
-        if (faultAddr)
-            *faultAddr = fault.addr;
+        faultAddress = fault.addr;
         fprintf(stderr, "amd_gpu_device: GPU VM fault at 0x%llx status=0x%x\n",
                 (unsigned long long)fault.addr, fault.status);
         return true;
