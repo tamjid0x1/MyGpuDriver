@@ -66,7 +66,7 @@ namespace GPU::Amd::Tests
         uint64_t allocatedGpuVa = 0;
         VirtualAddressRangeHandle vaRange;
         if (!VirtualAddressSpace::allocateRange(device, bufferSize, 4096, desiredGpuVa,
-                                               VirtualAddressRange::None, allocatedGpuVa, vaRange))
+                                                VirtualAddressRange::None, allocatedGpuVa, vaRange))
         {
             printf("FAIL: Failed to allocate VA range for command buffer\n");
             cmdBuffer.destroy();
@@ -75,7 +75,7 @@ namespace GPU::Amd::Tests
         }
 
         if (!VirtualAddressSpace::map(device, cmdBuffer.getHandle(), 0, bufferSize,
-                                     allocatedGpuVa, static_cast<BufferMapFlags>(BufferMapFlags::MapReadable | BufferMapFlags::MapWritable | BufferMapFlags::MapExecutable)))
+                                      allocatedGpuVa, static_cast<BufferMapFlags>(BufferMapFlags::MapReadable | BufferMapFlags::MapWritable | BufferMapFlags::MapExecutable)))
         {
             printf("FAIL: Failed to map VA for command buffer\n");
             VirtualAddressSpace::freeRange(vaRange);
@@ -92,7 +92,7 @@ namespace GPU::Amd::Tests
             device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords);
         const uint32_t nopDwords = (sizeAlignDwords > 0) ? sizeAlignDwords : 32;
 
-        uint32_t *dwPtr = static_cast<uint32_t*>(cmdBuffer.map());
+        uint32_t *dwPtr = static_cast<uint32_t *>(cmdBuffer.map());
         if (!dwPtr)
         {
             printf("FAIL: Failed to CPU map command buffer\n");
@@ -184,7 +184,7 @@ namespace GPU::Amd::Tests
         uint64_t allocatedGpuVa = 0;
         VirtualAddressRangeHandle vaRange;
         if (!VirtualAddressSpace::allocateRange(device, bufferSize, 4096, desiredGpuVa,
-                                               VirtualAddressRange::None, allocatedGpuVa, vaRange))
+                                                VirtualAddressRange::None, allocatedGpuVa, vaRange))
         {
             printf("FAIL: Failed to allocate VA range\n");
             cmdBuffer.destroy();
@@ -193,7 +193,7 @@ namespace GPU::Amd::Tests
         }
 
         if (!VirtualAddressSpace::map(device, cmdBuffer.getHandle(), 0, bufferSize,
-                                     allocatedGpuVa, static_cast<BufferMapFlags>(BufferMapFlags::MapReadable | BufferMapFlags::MapWritable | BufferMapFlags::MapExecutable)))
+                                      allocatedGpuVa, static_cast<BufferMapFlags>(BufferMapFlags::MapReadable | BufferMapFlags::MapWritable | BufferMapFlags::MapExecutable)))
         {
             printf("FAIL: Failed to map VA\n");
             VirtualAddressSpace::freeRange(vaRange);
@@ -202,7 +202,7 @@ namespace GPU::Amd::Tests
             return false;
         }
 
-        uint32_t *dwPtr = static_cast<uint32_t*>(cmdBuffer.map());
+        uint32_t *dwPtr = static_cast<uint32_t *>(cmdBuffer.map());
         if (!dwPtr)
         {
             printf("FAIL: Failed to map CPU\n");
@@ -217,20 +217,21 @@ namespace GPU::Amd::Tests
         // Each chunk must be sizeAlignmentDwords (32 dwords = 128 bytes) aligned.
         const uint32_t chunkDwords = static_cast<uint32_t>(
             device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords > 0
-            ? device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords
-            : 32);
+                ? device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords
+                : 32);
         uint32_t *chunk0 = dwPtr;
-        for (uint32_t i = 0; i < chunkDwords; i++) chunk0[i] = PKT3_NOP_PAD;
+        for (uint32_t i = 0; i < chunkDwords; i++)
+            chunk0[i] = PKT3_NOP_PAD;
 
         uint32_t *chunk1 = dwPtr + (4096 / sizeof(uint32_t));
-        for (uint32_t i = 0; i < chunkDwords; i++) chunk1[i] = PKT3_NOP_PAD;
+        for (uint32_t i = 0; i < chunkDwords; i++)
+            chunk1[i] = PKT3_NOP_PAD;
 
         cmdBuffer.unmap();
 
         CommandChunk chunks[2] = {
-            {allocatedGpuVa,        chunkDwords, &cmdBuffer},
-            {allocatedGpuVa + 4096, chunkDwords, &cmdBuffer}
-        };
+            {allocatedGpuVa, chunkDwords, &cmdBuffer},
+            {allocatedGpuVa + 4096, chunkDwords, &cmdBuffer}};
 
         uint64_t fenceSequence = 0;
         if (!computeQueue.submit(chunks, 2, fenceSequence))
@@ -298,12 +299,13 @@ namespace GPU::Amd::Tests
         VirtualAddressSpace::map(device, cmdBuffer.getHandle(), 0, bufferSize,
                                  allocatedGpuVa, static_cast<BufferMapFlags>(BufferMapFlags::MapReadable | BufferMapFlags::MapWritable | BufferMapFlags::MapExecutable));
 
-        uint32_t *dw = static_cast<uint32_t*>(cmdBuffer.map());
+        uint32_t *dw = static_cast<uint32_t *>(cmdBuffer.map());
         const uint32_t nopDwords = static_cast<uint32_t>(
             device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords > 0
-            ? device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords
-            : 32);
-        for (uint32_t i = 0; i < nopDwords; i++) dw[i] = PKT3_NOP_PAD;
+                ? device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords
+                : 32);
+        for (uint32_t i = 0; i < nopDwords; i++)
+            dw[i] = PKT3_NOP_PAD;
         cmdBuffer.unmap();
 
         uint64_t seq0 = 0;
@@ -324,8 +326,7 @@ namespace GPU::Amd::Tests
 
         Fence fences[2] = {
             computeQueue0.getLastSubmittedFence(),
-            computeQueue1.getLastSubmittedFence()
-        };
+            computeQueue1.getLastSubmittedFence()};
 
         constexpr uint64_t timeoutNs = 1000ULL * 1000ULL * 1000ULL;
         if (!Queue::waitFences(fences, 2, true, timeoutNs))
@@ -356,10 +357,14 @@ namespace GPU::Amd::Tests
         uint32_t passed = 0;
         uint32_t total = 4;
 
-        if (testQueueInitAndDestroy(device)) passed++;
-        if (testSingleSubmissionAndFenceWait(device)) passed++;
-        if (testMultiChunkSubmission(device)) passed++;
-        if (testMultiFenceWait(device)) passed++;
+        if (testQueueInitAndDestroy(device))
+            passed++;
+        if (testSingleSubmissionAndFenceWait(device))
+            passed++;
+        if (testMultiChunkSubmission(device))
+            passed++;
+        if (testMultiFenceWait(device))
+            passed++;
 
         printf("%u out of %u queue tests passed\n", passed, total);
     }

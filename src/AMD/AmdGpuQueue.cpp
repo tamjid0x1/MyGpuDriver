@@ -1,4 +1,6 @@
 #include "AMD/AmdGpuQueue.hpp"
+#include "SmallBuffer.hpp"
+#include "UniqueSet.hpp"
 #include <amdgpu.h>
 #include <amdgpu_drm.h>
 
@@ -97,19 +99,10 @@ namespace GPU::Amd
             return false;
         }
 
-        // IB descriptors and DRM chunk headers, one per CommandChunk
-        constexpr uint32_t stackBufferLimit = 16;
-        drm_amdgpu_cs_chunk_ib stackIbData[stackBufferLimit];
-        drm_amdgpu_cs_chunk    stackChunks[stackBufferLimit + 1]; // +1 for the BO_HANDLES chunk
-
-        drm_amdgpu_cs_chunk_ib *ibDataArray = stackIbData;
-        drm_amdgpu_cs_chunk    *chunkArray  = stackChunks;
-
-        if (chunkCount > stackBufferLimit)
-        {
-            ibDataArray = new drm_amdgpu_cs_chunk_ib[chunkCount];
-            chunkArray  = new drm_amdgpu_cs_chunk[chunkCount + 1];
-        }
+        // SmallBuffer keeps up to 16 chunks on the stack, allocating only if count > 16.
+        // Stack-allocated chunks are automatically freed at scope exit with no manual delete[].
+        SmallBuffer<drm_amdgpu_cs_chunk_ib, 16> ibDataArray(chunkCount);
+        SmallBuffer<drm_amdgpu_cs_chunk, 17> chunkArray(chunkCount + 1); // +1 for the optional BO_HANDLES chunk
 
         uint32_t hwIpType = convertQueueType(type);
 
@@ -150,12 +143,8 @@ namespace GPU::Amd
             chunkArray[i].chunk_data = reinterpret_cast<uint64_t>(&ibDataArray[i]);
         }
 
-        // Build the BO pinning list from each chunk's buffer.
-        // Export each unique buffer as a KMS gem handle so the kernel knows
-        // to keep those pages mapped in the GPU page tables for this submission.
-        drm_amdgpu_bo_list_entry stackBoEntries[stackBufferLimit];
-        uint32_t boCount = 0;
-
+        // Collect unique KMS handles from referenced buffers using UniqueSet.
+        UniqueSet<uint32_t, 16> uniqueKmsHandles;
         for (uint32_t i = 0; i < chunkCount; i++)
         {
             if (chunks[i].buffer == nullptr)
@@ -166,45 +155,30 @@ namespace GPU::Amd
             uint32_t kmsHandle = 0;
             if (!chunks[i].buffer->exportBuffer(SharedHandleType::Kms, kmsHandle))
             {
-                if (chunkCount > stackBufferLimit)
-                {
-                    delete[] ibDataArray;
-                    delete[] chunkArray;
-                }
                 return false;
             }
 
-            // Deduplicate: same buffer appearing in multiple chunks only needs one entry
-            bool alreadyAdded = false;
-            for (uint32_t j = 0; j < boCount; j++)
-            {
-                if (stackBoEntries[j].bo_handle == kmsHandle)
-                {
-                    alreadyAdded = true;
-                    break;
-                }
-            }
-
-            if (!alreadyAdded && boCount < stackBufferLimit)
-            {
-                stackBoEntries[boCount]             = {};
-                stackBoEntries[boCount].bo_handle   = kmsHandle;
-                stackBoEntries[boCount].bo_priority = 0;
-                boCount++;
-            }
+            uniqueKmsHandles.insert(kmsHandle);
         }
 
-        // Add the BO_HANDLES chunk only if we have BOs to pin
         uint32_t totalChunks = chunkCount;
+        SmallBuffer<drm_amdgpu_bo_list_entry, 16> boEntries(uniqueKmsHandles.getSize());
         drm_amdgpu_bo_list_in boListIn = {};
 
-        if (boCount > 0)
+        if (uniqueKmsHandles.getSize() > 0)
         {
+            for (size_t i = 0; i < uniqueKmsHandles.getSize(); i++)
+            {
+                boEntries[i] = {};
+                boEntries[i].bo_handle   = uniqueKmsHandles[i];
+                boEntries[i].bo_priority = 0;
+            }
+
             boListIn.operation    = UINT32_MAX;
             boListIn.list_handle  = UINT32_MAX;
-            boListIn.bo_number    = boCount;
+            boListIn.bo_number    = static_cast<uint32_t>(uniqueKmsHandles.getSize());
             boListIn.bo_info_size = sizeof(drm_amdgpu_bo_list_entry);
-            boListIn.bo_info_ptr  = reinterpret_cast<uint64_t>(stackBoEntries);
+            boListIn.bo_info_ptr  = reinterpret_cast<uint64_t>(boEntries.data());
 
             chunkArray[totalChunks] = {};
             chunkArray[totalChunks].chunk_id   = AMDGPU_CHUNK_ID_BO_HANDLES;
@@ -219,14 +193,8 @@ namespace GPU::Amd
             static_cast<amdgpu_context_handle>(contextHandle),
             0,
             totalChunks,
-            chunkArray,
+            chunkArray.data(),
             &sequenceNumber);
-
-        if (chunkCount > stackBufferLimit)
-        {
-            delete[] ibDataArray;
-            delete[] chunkArray;
-        }
 
         if (submitResult < 0)
         {
@@ -290,26 +258,15 @@ namespace GPU::Amd
         return true;
     }
 
-    bool Queue::waitFences(
-        const Fence *fences,
-        uint32_t fenceCount,
-        bool waitAll,
-        uint64_t timeoutNanoseconds,
-        uint32_t *firstSignaledIndex)
+    bool Queue::waitFences(const Fence *fences, uint32_t fenceCount,
+        bool waitAll, uint64_t timeoutNanoseconds, uint32_t *firstSignaledIndex)
     {
         if (fences == nullptr || fenceCount == 0)
         {
             return false;
         }
 
-        constexpr uint32_t stackFenceLimit = 16;
-        amdgpu_cs_fence stackFences[stackFenceLimit];
-        amdgpu_cs_fence *drmFences = stackFences;
-
-        if (fenceCount > stackFenceLimit)
-        {
-            drmFences = new amdgpu_cs_fence[fenceCount];
-        }
+        SmallBuffer<amdgpu_cs_fence, 16> drmFences(fenceCount);
 
         for (uint32_t i = 0; i < fenceCount; i++)
         {
@@ -324,20 +281,13 @@ namespace GPU::Amd
         uint32_t status = 0;
         uint32_t firstSignaled = 0;
 
-        int waitResult = amdgpu_cs_wait_fences(
-            drmFences,
-            fenceCount,
-            waitAll,
-            timeoutNanoseconds,
-            &status,
-            &firstSignaled);
+        int result = amdgpu_cs_wait_fences(
+            drmFences.data(), fenceCount,
+            waitAll, timeoutNanoseconds,
+            &status, &firstSignaled
+        );
 
-        if (fenceCount > stackFenceLimit)
-        {
-            delete[] drmFences;
-        }
-
-        if (waitResult < 0)
+        if (result < 0)
         {
             return false;
         }

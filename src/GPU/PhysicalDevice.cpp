@@ -55,70 +55,59 @@ namespace GPU
 
     bool PhysicalDevice::init(const char *path)
     {
-        bool ok = true;
-
-        if (this->path)
+        if (!this->path.isEmpty())
         {
             destroy();
         }
 
-        this->path = (char *)malloc(strlen(path) + 1);
-
-        if (!this->path)
+        if (!this->path.assign(path))
         {
-            ok = false;
-            return ok;
+            return false;
         }
 
-        strcpy(this->path, path);
-
-        ok = queryPci();
-        if (!ok)
+        if (!queryPci())
         {
             destroy();
+            return false;
         }
 
         driver = getDriver(getVendor());
-        if (!driver){
-            ok = false;
+        if (!driver)
+        {
             destroy();
+            return false;
         }
-        return ok;
+        return true;
     }
 
     void PhysicalDevice::destroy()
     {
         destroyDevice();
-        free((void *)this->path);
-        this->path = nullptr;
+        this->path.destroy();
         driver = nullptr;
         pciInfo = {};
     }
 
     bool PhysicalDevice::queryPci()
     {
-        bool ok = true;
-        if (path == nullptr)
+        if (path.isEmpty())
         {
             return false;
         }
-        int fileDescriptor = open(path, O_RDONLY);
+        int fileDescriptor = open(path.c_str(), O_RDONLY);
         if (fileDescriptor < 0)
         {
-            ok = false;
-            return ok;
+            return false;
         }
 
         drmDevicePtr physicalDevice = nullptr;
         if (drmGetDevice(fileDescriptor, &physicalDevice) != 0)
         {
             close(fileDescriptor);
-            ok = false;
-            return ok;
+            return false;
         }
-        ok = ok && physicalDevice->bustype == DRM_BUS_PCI;
-        ok = ok && physicalDevice->deviceinfo.pci;
 
+        bool ok = (physicalDevice->bustype == DRM_BUS_PCI) && (physicalDevice->deviceinfo.pci != nullptr);
         if (ok)
         {
             drmPciDeviceInfoPtr pciInfo = physicalDevice->deviceinfo.pci;
@@ -159,14 +148,14 @@ namespace GPU
     }
 
     bool PhysicalDevice::createDevice(){
-        if (!path || !driver){
+        if (path.isEmpty() || !driver){
             return false;
         }
 
         if (deviceHandle){
             return true;
         }
-        return driver->createDevice(path, &deviceHandle);
+        return driver->createDevice(path.c_str(), &deviceHandle);
     }
 
     void PhysicalDevice::destroyDevice(){
@@ -177,7 +166,7 @@ namespace GPU
     }
 
     bool PhysicalDevice::getProperties(DeviceProperties* outProperties) const{
-        if (!path || !outProperties){
+        if (path.isEmpty() || !outProperties){
             return false;
         }
 
@@ -190,14 +179,14 @@ namespace GPU
             return true;
         }
 
-        return driver->getProperties(path, pciInfo, outProperties);
+        return driver->getProperties(path.c_str(), pciInfo, outProperties);
     }
 
     void PhysicalDevice::print() const
     {
         Vendor vendor = getVendor();
 
-        printf("Path: %s\n", path);
+        printf("Path: %s\n", path.c_str());
         printf("Vendor: %s (0x%04x)\n", vendorToString(vendor), pciInfo.vendorId);
         printf("Device: 0x%04x\n", pciInfo.deviceId);
         printf("Sub Vendor: 0x%04x\n", pciInfo.subVendorId);
@@ -219,32 +208,28 @@ namespace GPU
 
     bool EnumeratePhysicalDevices(PhysicalDevice *outDeviceBuffer, uint32_t *count)
     {
-        bool ok = true;
         if (count == nullptr)
         {
-            ok = false;
-            return ok;
+            return false;
         }
 
         DIR *directRenderingManagerDirectory = opendir("/dev/dri");
 
-        Vector<char *> renderPaths;
+        Vector<String> renderPaths;
         if (!renderPaths.init())
         {
-            ok = false;
-            return ok;
+            if (directRenderingManagerDirectory)
+            {
+                closedir(directRenderingManagerDirectory);
+            }
+            return false;
         }
 
         if (directRenderingManagerDirectory)
         {
             dirent *directRenderingManagerDirectoryEntry;
-            do
+            while ((directRenderingManagerDirectoryEntry = readdir(directRenderingManagerDirectory)) != nullptr)
             {
-                directRenderingManagerDirectoryEntry = readdir(directRenderingManagerDirectory);
-                if (!directRenderingManagerDirectoryEntry)
-                {
-                    break;
-                }
                 printf("Direct Rendering Manager Directory Entry: %s\n", directRenderingManagerDirectoryEntry->d_name);
                 const char *directRenderingManagerDirectoryEntryName = directRenderingManagerDirectoryEntry->d_name;
                 if (strncmp(directRenderingManagerDirectoryEntryName, "renderD", sizeof("renderD") - 1) != 0)
@@ -253,67 +238,43 @@ namespace GPU
                 }
 
                 char buffer[256 + sizeof("/dev/dri/")];
-
                 int length = snprintf(buffer, sizeof(buffer), "/dev/dri/%s", directRenderingManagerDirectoryEntryName);
-
                 if (length < 0 || (size_t)length >= sizeof(buffer))
                 {
                     continue;
                 }
 
-                char *path = (char *)malloc(strlen(buffer) + 1);
-
-                if (!path)
-                {
-                    continue;
-                }
-
-                strcpy(path, buffer);
-
-                if (!renderPaths.pushBack(path))
-                {
-                    free(path);
-                }
-            } while (directRenderingManagerDirectoryEntry);
+                String path(buffer);
+                renderPaths.pushBack(path);
+            }
             closedir(directRenderingManagerDirectory);
         }
 
         for (size_t i = 0; i < renderPaths.getSize(); i++)
         {
-            printf("Render node entry path: %s\n", renderPaths[i]);
+            printf("Render node entry path: %s\n", renderPaths[i].c_str());
         }
 
         if (!outDeviceBuffer)
         {
-            *count = renderPaths.getSize();
-            for (size_t i = 0; i < renderPaths.getSize(); i++)
-            {
-                free(renderPaths[i]);
-            }
+            *count = static_cast<uint32_t>(renderPaths.getSize());
             renderPaths.destroy();
-            ok = true;
-            return ok;
+            return true;
         }
 
         uint32_t fillCount = std::min(*count, (uint32_t)renderPaths.getSize());
-
         uint32_t written = 0;
 
         for (uint32_t i = 0; i < fillCount; i++)
         {
-            if (outDeviceBuffer[written].init(renderPaths[i]))
+            if (outDeviceBuffer[written].init(renderPaths[i].c_str()))
             {
                 written++;
             }
         }
 
         *count = written;
-
-        for (size_t i = 0; i < renderPaths.getSize(); i++)
-        {
-            free(renderPaths[i]);
-        }
         renderPaths.destroy();
-        return ok;
+        return true;
     }
 }

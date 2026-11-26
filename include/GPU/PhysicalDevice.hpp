@@ -1,6 +1,7 @@
 #pragma once
 #include "Driver.hpp"
 #include "Types.hpp"
+#include "String.hpp"
 
 namespace GPU
 {
@@ -19,12 +20,12 @@ namespace GPU
         bool getProperties(DeviceProperties *outProperties) const;
 
         void print() const;
-        char* getPath(){
-            return path;
+        const char* getPath() const {
+            return path.c_str();
         }
 
     private:
-        char *path = nullptr;
+        String path;
         PciInfo pciInfo;
         const Driver *driver = nullptr;
         DeviceHandle deviceHandle = nullptr;

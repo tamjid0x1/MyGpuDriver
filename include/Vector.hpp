@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdlib>
 #include <cstring>
+#include <utility>
+#include <new>
 
 template <typename T>
 class Vector
@@ -13,8 +15,15 @@ public:
 
     void destroy()
     {
-        free(buffer);
-        buffer = nullptr;
+        if (buffer)
+        {
+            for (size_t i = 0; i < size; i++)
+            {
+                buffer[i].~T();
+            }
+            free(buffer);
+            buffer = nullptr;
+        }
         size = 0;
         capacity = 0;
     }
@@ -29,7 +38,8 @@ public:
         }
         if (ok)
         {
-            buffer[size++] = element;
+            new (&buffer[size]) T(element);
+            size++;
         }
         return ok;
     }
@@ -46,7 +56,11 @@ public:
             return false;
         }
 
-        memcpy(newBuffer, buffer, sizeof(T) * size);
+        for (size_t i = 0; i < size; i++)
+        {
+            new (&newBuffer[i]) T(std::move(buffer[i]));
+            buffer[i].~T();
+        }
 
         if (buffer)
         {
