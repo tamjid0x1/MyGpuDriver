@@ -145,9 +145,11 @@ namespace GPU::Amd
     void Info::computeUnitCount(const drm_amdgpu_info_device &devinfo)
     {
         numCu = 0;
-        for (uint32_t se = 0; se < maxShaderEngines; se++)
-            for (uint32_t sa = 0; sa < maxShaderArraysPerEngine; sa++)
-                numCu += __builtin_popcount(devinfo.cu_bitmap[se][sa]);
+        for (uint32_t shaderEngine = 0; shaderEngine < maxShaderEngines; shaderEngine++){
+            for (uint32_t shaderArray = 0; shaderArray < maxShaderArraysPerEngine; shaderArray++){
+                numCu += __builtin_popcount(devinfo.cu_bitmap[shaderEngine][shaderArray]);
+            }
+        }
 
         minGoodCuPerSa = numCu / (maxShaderEngines * maxShaderArraysPerEngine);
         lateAllocWave64 = (minGoodCuPerSa <= 4) ? 2 : (minGoodCuPerSa - 2) * 4;

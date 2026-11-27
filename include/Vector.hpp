@@ -87,7 +87,17 @@ public:
         return buffer;
     }
 
+    const T *getBuffer() const
+    {
+        return buffer;
+    }
+
     T &operator[](size_t index)
+    {
+        return buffer[index];
+    }
+
+    const T &operator[](size_t index) const
     {
         return buffer[index];
     }

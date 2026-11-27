@@ -1,5 +1,5 @@
 #pragma once
-#include "AmdGpuDevice.hpp"
+#include "AMD/AmdGpuDevice.hpp"
 
 namespace GPU::Amd::Tests
 {

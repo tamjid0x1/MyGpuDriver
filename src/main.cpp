@@ -2,12 +2,18 @@
 #include <cstdint>
 #include "GPU/PhysicalDevice.hpp"
 #include "AMD/AmdGpuDevice.hpp"
-#include "AMD/AmdGpuMemoryTests.hpp"
-#include "AMD/AmdGpuQueueTests.hpp"
+#include "tests/AMD/AmdGpuMemoryTests.hpp"
+#include "tests/AMD/AmdGpuQueueTests.hpp"
+#include "tests/AMD/AmdGpuCommandBufferTests.hpp"
+#include "tests/AMD/Oss4DmaCommandBufferTests.hpp"
+#include "tests/HashMapTests.hpp"
 
 int main()
 {
     printf("Hello World!\n");
+
+    // Run custom utility tests
+    Tests::runAllHashMapTests();
 
     uint32_t count = 0;
     GPU::EnumeratePhysicalDevices(nullptr, &count);
@@ -62,6 +68,12 @@ int main()
 
         // Run full queue test suite
         GPU::Amd::Tests::runAllQueueTests(device);
+
+        // Run command buffer test suite
+        GPU::Amd::Tests::runAllCommandBufferTests(device);
+
+        // Run OSS4 DMA command buffer test suite
+        GPU::Amd::Tests::runAllOss4DmaCommandBufferTests(device);
 
         device.destroy();
     }

@@ -2,6 +2,8 @@
 #include <cstdint>
 #include "AmdGpuDevice.hpp"
 #include "AmdGpuMemory.hpp"
+#include "HashMap.hpp"
+#include "Vector.hpp"
 
 namespace GPU
 {
@@ -37,7 +39,6 @@ namespace GPU
         {
             uint64_t gpuAddress = 0;
             uint32_t dwordCount = 0;
-            Buffer  *buffer     = nullptr; // must be set so the kernel can pin the BO
         };
 
         struct Fence
@@ -50,16 +51,27 @@ namespace GPU
 
         inline constexpr uint64_t secondToNanosecondFactor = 1000ULL * 1000ULL * 1000ULL;
 
+        class CommandBuffer;
+
         class Queue
         {
         public:
             bool init(Device &device, QueueType type, QueuePriority priority = QueuePriority::Normal, uint32_t ringIndex = 0);
             bool destroy();
-            bool submit(uint64_t gpuAddress, uint32_t dwordCount, uint64_t &fenceSequence);
+            bool submit(uint64_t gpuAddress, uint32_t dwordCount, Buffer *buffer, uint64_t &fenceSequence);
+            bool submit(const CommandChunk *chunks, uint32_t chunkCount,
+                        Buffer *const *referencedBuffers, uint32_t bufferCount,
+                        uint64_t &fenceSequence);
             bool submit(const CommandChunk *chunks, uint32_t chunkCount, uint64_t &fenceSequence);
+            bool submit(const CommandBuffer &cmdBuffer, uint64_t &fenceSequence);
             bool fenceSignaled(uint64_t fenceSequence, bool &signaled);
             bool waitFence(uint64_t fenceSequence, uint64_t timeoutNanoseconds);
             bool waitIdle(uint64_t timeoutNanoseconds = 1ULL * secondToNanosecondFactor);
+
+            bool addResidentBuffers(Buffer *const *buffers, uint32_t count);
+            void removeResidentBuffers(Buffer *const *buffers, uint32_t count, bool forceRemove = false);
+            bool addResidentBuffer(Buffer *buffer);
+            void removeResidentBuffer(Buffer *buffer, bool forceRemove = false);
 
             Fence getLastSubmittedFence() const
             {
@@ -94,6 +106,10 @@ namespace GPU
             QueueType type;
             uint32_t ringIndex = 0;
             uint64_t lastSubmittedFence = 0;
+
+            HashMap<Buffer *, uint32_t> residentBufferMap;
+            Vector<uint32_t> cachedResidentKmsHandles;
+            bool residencyDirty = true;
         };
     }
 }

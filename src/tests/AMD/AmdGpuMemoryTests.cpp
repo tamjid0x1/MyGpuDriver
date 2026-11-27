@@ -1,4 +1,4 @@
-#include "AMD/AmdGpuMemoryTests.hpp"
+#include "tests/AMD/AmdGpuMemoryTests.hpp"
 #include "AMD/AmdGpuMemory.hpp"
 #include <cstdio>
 #include <unistd.h>

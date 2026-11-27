@@ -1,4 +1,5 @@
 #include "AMD/AmdGpuQueue.hpp"
+#include "AMD/AmdGpuCommandBuffer.hpp"
 #include "SmallBuffer.hpp"
 #include "UniqueSet.hpp"
 #include <amdgpu.h>
@@ -66,15 +67,34 @@ namespace GPU::Amd
         {
             return false;
         }
+
+        if (!residentBufferMap.init(16))
+        {
+            amdgpu_cs_ctx_free(contextHandle);
+            return false;
+        }
+
+        if (!cachedResidentKmsHandles.init(16))
+        {
+            residentBufferMap.destroy();
+            amdgpu_cs_ctx_free(contextHandle);
+            return false;
+        }
+
         this->device = &device;
         this->contextHandle = contextHandle;
         this->type = type;
         this->ringIndex = ringIndex;
+        this->residencyDirty = true;
         return true;
     }
 
     bool Queue::destroy()
     {
+        residentBufferMap.destroy();
+        cachedResidentKmsHandles.destroy();
+        residencyDirty = true;
+
         if (contextHandle)
         {
             if (amdgpu_cs_ctx_free((amdgpu_context_handle)(contextHandle)) < 0)
@@ -86,13 +106,116 @@ namespace GPU::Amd
         return true;
     }
 
-    bool Queue::submit(uint64_t gpuAddress, uint32_t dwordCount, uint64_t &fenceSequence)
+    bool Queue::addResidentBuffers(Buffer *const *buffers, uint32_t count)
     {
-        CommandChunk chunk = {gpuAddress, dwordCount, nullptr};
-        return submit(&chunk, 1, fenceSequence);
+        if (buffers == nullptr || count == 0)
+        {
+            return true;
+        }
+
+        for (uint32_t i = 0; i < count; i++)
+        {
+            if (buffers[i] == nullptr)
+            {
+                continue;
+            }
+
+            bool alreadyExists = false;
+            uint32_t *refCount = nullptr;
+            if (!residentBufferMap.findAllocate(buffers[i], alreadyExists, &refCount))
+            {
+                return false;
+            }
+
+            if (alreadyExists)
+            {
+                (*refCount)++;
+            }
+            else
+            {
+                *refCount = 1;
+                residencyDirty = true;
+            }
+        }
+        return true;
+    }
+
+    void Queue::removeResidentBuffers(Buffer *const *buffers, uint32_t count, bool forceRemove)
+    {
+        if (buffers == nullptr || count == 0)
+        {
+            return;
+        }
+
+        for (uint32_t i = 0; i < count; i++)
+        {
+            if (buffers[i] == nullptr)
+            {
+                continue;
+            }
+
+            uint32_t *refCount = residentBufferMap.find(buffers[i]);
+            if (refCount != nullptr)
+            {
+                if (*refCount > 0)
+                {
+                    (*refCount)--;
+                }
+                if (*refCount == 0 || forceRemove)
+                {
+                    residentBufferMap.erase(buffers[i]);
+                    residencyDirty = true;
+                }
+            }
+        }
+    }
+
+    bool Queue::addResidentBuffer(Buffer *buffer)
+    {
+        return addResidentBuffers(&buffer, 1);
+    }
+
+    void Queue::removeResidentBuffer(Buffer *buffer, bool forceRemove)
+    {
+        removeResidentBuffers(&buffer, 1, forceRemove);
+    }
+
+    bool Queue::submit(uint64_t gpuAddress, uint32_t dwordCount, Buffer *buffer, uint64_t &fenceSequence)
+    {
+        CommandChunk chunk = {gpuAddress, dwordCount};
+        Buffer *const bufferList[1] = {buffer};
+        uint32_t bufferCount = (buffer != nullptr) ? 1 : 0;
+        return submit(&chunk, 1, bufferList, bufferCount, fenceSequence);
     }
 
     bool Queue::submit(const CommandChunk *chunks, uint32_t chunkCount, uint64_t &fenceSequence)
+    {
+        return submit(chunks, chunkCount, nullptr, 0, fenceSequence);
+    }
+
+    bool Queue::submit(const CommandBuffer &cmdBuffer, uint64_t &fenceSequence)
+    {
+        if (cmdBuffer.isRecording())
+        {
+            return false;
+        }
+
+        CommandChunk chunk = cmdBuffer.getCommandChunk();
+        if (chunk.dwordCount == 0)
+        {
+            return false;
+        }
+
+        const auto &refList = cmdBuffer.getReferencedBuffers();
+        return submit(&chunk, 1,
+                      const_cast<Buffer *const *>(refList.getSize() > 0 ? &refList[0] : nullptr),
+                      static_cast<uint32_t>(refList.getSize()),
+                      fenceSequence);
+    }
+
+    bool Queue::submit(const CommandChunk *chunks, uint32_t chunkCount,
+                       Buffer *const *referencedBuffers, uint32_t bufferCount,
+                       uint64_t &fenceSequence)
     {
         if (chunks == nullptr || chunkCount == 0)
         {
@@ -143,40 +266,90 @@ namespace GPU::Amd
             chunkArray[i].chunk_data = reinterpret_cast<uint64_t>(&ibDataArray[i]);
         }
 
-        // Collect unique KMS handles from referenced buffers using UniqueSet.
-        UniqueSet<uint32_t, 16> uniqueKmsHandles;
-        for (uint32_t i = 0; i < chunkCount; i++)
+        // Rebuild cached KMS handles if residency changed
+        if (residencyDirty)
         {
-            if (chunks[i].buffer == nullptr)
-            {
-                continue;
-            }
+            cachedResidentKmsHandles.destroy();
+            cachedResidentKmsHandles.init(residentBufferMap.getSize() > 0 ? residentBufferMap.getSize() : 4);
 
-            uint32_t kmsHandle = 0;
-            if (!chunks[i].buffer->exportBuffer(SharedHandleType::Kms, kmsHandle))
+            for (auto item : residentBufferMap)
             {
-                return false;
-            }
+                Buffer *buf = item.key;
+                if (buf == nullptr)
+                {
+                    continue;
+                }
 
-            uniqueKmsHandles.insert(kmsHandle);
+                uint32_t kmsHandle = 0;
+                if (!buf->exportBuffer(SharedHandleType::Kms, kmsHandle))
+                {
+                    return false;
+                }
+                cachedResidentKmsHandles.pushBack(kmsHandle);
+            }
+            residencyDirty = false;
         }
 
+        // Collect KMS handles for submission
+        UniqueSet<uint32_t, 16> uniqueKmsHandles;
+
+        // If there are per-submission buffers, we merge them with the queue's resident handles
+        if (referencedBuffers != nullptr && bufferCount > 0)
+        {
+            for (size_t i = 0; i < cachedResidentKmsHandles.getSize(); i++)
+            {
+                uniqueKmsHandles.insert(cachedResidentKmsHandles[i]);
+            }
+
+            for (uint32_t i = 0; i < bufferCount; i++)
+            {
+                if (referencedBuffers[i] == nullptr)
+                {
+                    continue;
+                }
+
+                uint32_t kmsHandle = 0;
+                if (!referencedBuffers[i]->exportBuffer(SharedHandleType::Kms, kmsHandle))
+                {
+                    return false;
+                }
+
+                uniqueKmsHandles.insert(kmsHandle);
+            }
+        }
+
+        const uint32_t boCount = (referencedBuffers != nullptr && bufferCount > 0)
+            ? static_cast<uint32_t>(uniqueKmsHandles.getSize())
+            : static_cast<uint32_t>(cachedResidentKmsHandles.getSize());
+
         uint32_t totalChunks = chunkCount;
-        SmallBuffer<drm_amdgpu_bo_list_entry, 16> boEntries(uniqueKmsHandles.getSize());
+        SmallBuffer<drm_amdgpu_bo_list_entry, 16> boEntries(boCount);
         drm_amdgpu_bo_list_in boListIn = {};
 
-        if (uniqueKmsHandles.getSize() > 0)
+        if (boCount > 0)
         {
-            for (size_t i = 0; i < uniqueKmsHandles.getSize(); i++)
+            if (referencedBuffers != nullptr && bufferCount > 0)
             {
-                boEntries[i] = {};
-                boEntries[i].bo_handle   = uniqueKmsHandles[i];
-                boEntries[i].bo_priority = 0;
+                for (size_t i = 0; i < uniqueKmsHandles.getSize(); i++)
+                {
+                    boEntries[i] = {};
+                    boEntries[i].bo_handle   = uniqueKmsHandles[i];
+                    boEntries[i].bo_priority = 0;
+                }
+            }
+            else
+            {
+                for (size_t i = 0; i < cachedResidentKmsHandles.getSize(); i++)
+                {
+                    boEntries[i] = {};
+                    boEntries[i].bo_handle   = cachedResidentKmsHandles[i];
+                    boEntries[i].bo_priority = 0;
+                }
             }
 
             boListIn.operation    = UINT32_MAX;
             boListIn.list_handle  = UINT32_MAX;
-            boListIn.bo_number    = static_cast<uint32_t>(uniqueKmsHandles.getSize());
+            boListIn.bo_number    = boCount;
             boListIn.bo_info_size = sizeof(drm_amdgpu_bo_list_entry);
             boListIn.bo_info_ptr  = reinterpret_cast<uint64_t>(boEntries.data());
 
