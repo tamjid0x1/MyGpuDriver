@@ -353,7 +353,7 @@ namespace GPU::Amd::Tests
 
     static bool testQueueMemoryResidencyTracking(Device &device)
     {
-        printf("Test: Queue Global Memory Residency Tracking (PAL-style)\n");
+        printf("Test: Queue Global Memory Residency Tracking\n");
 
         Queue computeQueue;
         if (!computeQueue.init(device, QueueType::Compute, QueuePriority::Normal, 0))

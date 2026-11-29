@@ -37,9 +37,17 @@ namespace GPU
             uint32_t family;
             uint32_t chipRevision;
             uint32_t externalRevision;
+            uint32_t gbAddrConfig = 0;
+
+            /* GFX6-GFX8 AddrLib create-input data (KMD-reported GB_TILE_MODE registers) */
+            uint32_t gbTileMode[32]       = {};
+            uint32_t gbMacroTileMode[16]  = {};
+            uint32_t mcArbRamcfg          = 0;
+            uint32_t backendDisableMask   = 0;
 
             /* Memory */
             uint64_t vramSizeKb;
+            uint32_t vramBitWidth = 0;
             uint64_t graphicsApertureRemappingTableSizeKb;
             uint64_t virtualAddressMax;
             bool hasDedicatedVram;
@@ -79,11 +87,23 @@ namespace GPU
             bool query(int fd, amdgpu_device_handle dev);
             void print() const;
 
-            IpInfo gfxIpInfo = {};
+            IpInfo graphicsIpInfo = {};
             IpInfo computeIpInfo = {};
             IpInfo sdmaIpInfo = {};
 
             bool isIntegrated() const;
+
+            /* ASIC identification (mirrors the Pal Is<Asic> device helpers) */
+            bool isVega10() const;
+            bool isVega12() const;
+            bool isVega20() const;
+            bool isRaven() const;
+            bool isRaven2() const;
+            bool isRenoir() const;
+            bool isNavi() const;
+
+            /* True for GFX9 parts with Render Backend Plus (Vega family) */
+            bool hasRenderBackendPlus() const { return isVega10() || isVega12() || isVega20(); }
 
         private:
             bool queryGpuInfo(amdgpu_device_handle dev);

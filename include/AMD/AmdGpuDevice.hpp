@@ -4,6 +4,7 @@
 #include <amdgpu.h>
 #include <amdgpu_drm.h>
 #include "AMD/AmdGpuInfo.hpp"
+#include "AMD/AmdGpuAddressManager.hpp"
 
 namespace GPU
 {
@@ -12,7 +13,8 @@ namespace GPU
         class Device
         {
         public:
-            Info info;
+            Info                     info;
+            AddressManager *addressManager = nullptr;
 
             bool init(const char *devPath = "/dev/dri/renderD128");
             void destroy();

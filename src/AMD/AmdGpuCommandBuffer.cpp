@@ -19,8 +19,8 @@ namespace GPU::Amd
         switch (queueType)
         {
         case QueueType::Universal:
-            startAlignBytes = device.info.gfxIpInfo.indirectBufferAlignment.startAlignmentBytes;
-            sizeAlignDw = static_cast<uint32_t>(device.info.gfxIpInfo.indirectBufferAlignment.sizeAlignmentDwords);
+            startAlignBytes = device.info.graphicsIpInfo.indirectBufferAlignment.startAlignmentBytes;
+            sizeAlignDw = static_cast<uint32_t>(device.info.graphicsIpInfo.indirectBufferAlignment.sizeAlignmentDwords);
             break;
         case QueueType::Compute:
             startAlignBytes = device.info.computeIpInfo.indirectBufferAlignment.startAlignmentBytes;

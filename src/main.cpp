@@ -6,6 +6,7 @@
 #include "tests/AMD/AmdGpuQueueTests.hpp"
 #include "tests/AMD/AmdGpuCommandBufferTests.hpp"
 #include "tests/AMD/Oss4DmaCommandBufferTests.hpp"
+#include "tests/AMD/AmdGpuImageTests.hpp"
 #include "tests/HashMapTests.hpp"
 
 int main()
@@ -74,6 +75,9 @@ int main()
 
         // Run OSS4 DMA command buffer test suite
         GPU::Amd::Tests::runAllOss4DmaCommandBufferTests(device);
+
+        // Run Image (Addrlib) test suite
+        GPU::Amd::Tests::runAllImageTests(device);
 
         device.destroy();
     }

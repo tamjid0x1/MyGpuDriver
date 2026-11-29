@@ -1,4 +1,5 @@
 #include "AMD/AmdGpuMemory.hpp"
+#include "AMD/AmdGpuDevice.hpp"
 #include <amdgpu.h>
 #include <amdgpu_drm.h>
 #include <cstring>

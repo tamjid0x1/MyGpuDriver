@@ -10,7 +10,7 @@ namespace GPU::Amd
 {
     inline constexpr uint32_t Pm4OpcodeNop = 0x10;
 
-    // Header-only Type-3 NOP pad packet (matches Mesa / PAL / radv)
+    // Header-only Type-3 NOP pad packet.
     inline constexpr uint32_t Pm4Type3NopPad = 0xffff1000u;
 
     // Encodes a Type-3 PM4 packet header:

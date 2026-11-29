@@ -233,7 +233,7 @@ namespace GPU::Amd
         switch (type)
         {
         case QueueType::Universal:
-            sizeAlignBytes = device->info.gfxIpInfo.indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);
+            sizeAlignBytes = device->info.graphicsIpInfo.indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);
             break;
         case QueueType::Compute:
             sizeAlignBytes = device->info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);

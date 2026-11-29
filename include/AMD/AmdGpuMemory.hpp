@@ -1,11 +1,14 @@
 #pragma once
-#include "AmdGpuDevice.hpp"
 #include <cstdint>
 
 namespace GPU
 {
     namespace Amd
     {
+        // Only a pointer/reference to Device is required here, so avoid the
+        // Device -> AddressManager -> Image -> Memory include cycle.
+        class Device;
+
         enum BufferMapFlags : uint32_t
         {
             MapReadable = 1 << 0,
