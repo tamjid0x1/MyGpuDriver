@@ -89,7 +89,7 @@ namespace GPU::Amd::Tests
         // We write a single Type-3 NOP packet spanning all 32 dwords so the CP sees
         // only valid PM4 and doesn't hang on garbage bytes.
         const uint32_t sizeAlignDwords = static_cast<uint32_t>(
-            device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords);
+            device.info.computeIpInfo().indirectBufferAlignment.sizeAlignmentDwords);
         const uint32_t nopDwords = (sizeAlignDwords > 0) ? sizeAlignDwords : 32;
 
         uint32_t *dwPtr = static_cast<uint32_t *>(cmdBuffer.map());
@@ -215,8 +215,8 @@ namespace GPU::Amd::Tests
         // Two chunks: chunk 0 at offset 0, chunk 1 at offset 4096
         // Each chunk must be sizeAlignmentDwords (32 dwords = 128 bytes) aligned.
         const uint32_t chunkDwords = static_cast<uint32_t>(
-            device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords > 0
-                ? device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords
+            device.info.computeIpInfo().indirectBufferAlignment.sizeAlignmentDwords > 0
+                ? device.info.computeIpInfo().indirectBufferAlignment.sizeAlignmentDwords
                 : 32);
         uint32_t *chunk0 = dwPtr;
         for (uint32_t i = 0; i < chunkDwords; i++)
@@ -301,8 +301,8 @@ namespace GPU::Amd::Tests
 
         uint32_t *dw = static_cast<uint32_t *>(cmdBuffer.map());
         const uint32_t nopDwords = static_cast<uint32_t>(
-            device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords > 0
-                ? device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords
+            device.info.computeIpInfo().indirectBufferAlignment.sizeAlignmentDwords > 0
+                ? device.info.computeIpInfo().indirectBufferAlignment.sizeAlignmentDwords
                 : 32);
         for (uint32_t i = 0; i < nopDwords; i++)
             dw[i] = PKT3_NOP_PAD;
@@ -397,7 +397,7 @@ namespace GPU::Amd::Tests
         }
 
         const uint32_t sizeAlignDwords = static_cast<uint32_t>(
-            device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords);
+            device.info.computeIpInfo().indirectBufferAlignment.sizeAlignmentDwords);
         const uint32_t nopDwords = (sizeAlignDwords > 0) ? sizeAlignDwords : 32;
 
         uint32_t *dwPtr = static_cast<uint32_t *>(cmdBuffer.map());

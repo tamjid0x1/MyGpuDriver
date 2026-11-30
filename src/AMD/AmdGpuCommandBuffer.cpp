@@ -19,16 +19,16 @@ namespace GPU::Amd
         switch (queueType)
         {
         case QueueType::Universal:
-            startAlignBytes = device.info.graphicsIpInfo.indirectBufferAlignment.startAlignmentBytes;
-            sizeAlignDw = static_cast<uint32_t>(device.info.graphicsIpInfo.indirectBufferAlignment.sizeAlignmentDwords);
+            startAlignBytes = device.info.graphicsIpInfo().indirectBufferAlignment.startAlignmentBytes;
+            sizeAlignDw = static_cast<uint32_t>(device.info.graphicsIpInfo().indirectBufferAlignment.sizeAlignmentDwords);
             break;
         case QueueType::Compute:
-            startAlignBytes = device.info.computeIpInfo.indirectBufferAlignment.startAlignmentBytes;
-            sizeAlignDw = static_cast<uint32_t>(device.info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords);
+            startAlignBytes = device.info.computeIpInfo().indirectBufferAlignment.startAlignmentBytes;
+            sizeAlignDw = static_cast<uint32_t>(device.info.computeIpInfo().indirectBufferAlignment.sizeAlignmentDwords);
             break;
         case QueueType::Dma:
-            startAlignBytes = device.info.sdmaIpInfo.indirectBufferAlignment.startAlignmentBytes;
-            sizeAlignDw = static_cast<uint32_t>(device.info.sdmaIpInfo.indirectBufferAlignment.sizeAlignmentDwords);
+            startAlignBytes = device.info.sdmaIpInfo().indirectBufferAlignment.startAlignmentBytes;
+            sizeAlignDw = static_cast<uint32_t>(device.info.sdmaIpInfo().indirectBufferAlignment.sizeAlignmentDwords);
             break;
         }
 

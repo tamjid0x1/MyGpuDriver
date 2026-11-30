@@ -60,8 +60,28 @@ namespace GPU::Amd
         }
     }
 
+    static const IpInfo *getQueueIpInfo(const Info &info, QueueType queueType)
+    {
+        switch (queueType)
+        {
+        case QueueType::Universal:
+            return &info.graphicsIpInfo();
+        case QueueType::Compute:
+            return &info.computeIpInfo();
+        case QueueType::Dma:
+            return &info.sdmaIpInfo();
+        default:
+            return nullptr;
+        }
+    }
+
     bool Queue::init(Device &device, QueueType type, QueuePriority priority, uint32_t ringIndex)
     {
+        const IpInfo *ipInfo = getQueueIpInfo(device.info, type);
+        if (!ipInfo || !ipInfo->supported || ringIndex >= 32 ||
+            !(ipInfo->availableRingMask & (1u << ringIndex)))
+            return false;
+
         amdgpu_context_handle contextHandle;
         if (amdgpu_cs_ctx_create2(device.getDevice(), convertPriority(priority), &contextHandle) < 0)
         {
@@ -233,13 +253,13 @@ namespace GPU::Amd
         switch (type)
         {
         case QueueType::Universal:
-            sizeAlignBytes = device->info.graphicsIpInfo.indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);
+            sizeAlignBytes = device->info.graphicsIpInfo().indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);
             break;
         case QueueType::Compute:
-            sizeAlignBytes = device->info.computeIpInfo.indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);
+            sizeAlignBytes = device->info.computeIpInfo().indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);
             break;
         case QueueType::Dma:
-            sizeAlignBytes = device->info.sdmaIpInfo.indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);
+            sizeAlignBytes = device->info.sdmaIpInfo().indirectBufferAlignment.sizeAlignmentDwords * sizeof(uint32_t);
             break;
         default:
             break;

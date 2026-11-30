@@ -19,7 +19,7 @@ namespace GPU
         out->supported = true;
 
         snprintf(out->architecture, sizeof(out->architecture), "GFX%u.%u",
-                        device.info.graphicsIpInfo.level.major, device.info.graphicsIpInfo.level.minor);
+                        device.info.graphicsIpInfo().level.major, device.info.graphicsIpInfo().level.minor);
         out->videoRamBytes = device.info.vramSizeKb * 1024;
         out->maxClockMegahertz = device.info.maxGpuFreqMhz;
 

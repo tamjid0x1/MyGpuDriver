@@ -5,14 +5,21 @@ CXXFLAGS += -I imported/addrlib/inc -I imported/addrlib/src -I imported/addrlib/
 CXXFLAGS += -I imported/addrlib/src/r800 -I imported/addrlib/src/chip/r800
 LDFLAGS  := -ldrm -ldrm_amdgpu
 
-# addrlib configuration for GFX9 (Vega/Raven/Renoir), GFX10 (Navi1x/Navi2x), and GFX11 (Navi3x/Phoenix)
+# Feature switches for the Addrlib sources compiled by this Makefile.
+AMD_GPU_BUILD_DEFS := -DAMD_GPU_BUILD_SI=1 -DAMD_GPU_BUILD_CI=1 \
+               -DAMD_GPU_BUILD_GFX9=1 -DAMD_GPU_BUILD_RAVEN1=1 -DAMD_GPU_BUILD_RAVEN2=1 \
+               -DAMD_GPU_BUILD_RENOIR=1 -DAMD_GPU_BUILD_VEGA12=1 -DAMD_GPU_BUILD_VEGA20=1 \
+               -DAMD_GPU_BUILD_GFX10=1 -DAMD_GPU_BUILD_NAVI12=1 -DAMD_GPU_BUILD_NAVI14=1 \
+               -DAMD_GPU_BUILD_NAVI21=1 -DAMD_GPU_BUILD_NAVI22=1 -DAMD_GPU_BUILD_NAVI23=1 \
+               -DAMD_GPU_BUILD_NAVI24=1 -DAMD_GPU_BUILD_REMBRANDT=1 -DAMD_GPU_BUILD_RAPHAEL=1 \
+               -DAMD_GPU_BUILD_MENDOCINO=1 -DAMD_GPU_BUILD_GFX11=1 -DAMD_GPU_BUILD_NAVI31=1 \
+               -DAMD_GPU_BUILD_NAVI32=1 -DAMD_GPU_BUILD_NAVI33=1 -DAMD_GPU_BUILD_PHOENIX=1 \
+               -DAMD_GPU_BUILD_PHOENIX1=1
+
 ADDRLIB_DIR   := imported/addrlib
-ADDRLIB_DEFS  := -DLITTLEENDIAN_CPU=1 \
-                 -DADDR_SI_BUILD=1 -DADDR_CI_BUILD=1 \
-                 -DADDR_GFX9_BUILD=1 -DADDR_RAVEN1_BUILD=1 -DADDR_RAVEN2_BUILD=1 -DADDR_RENOIR_BUILD=1 -DADDR_VEGA12_BUILD=1 -DADDR_VEGA20_BUILD=1 \
-                 -DADDR_GFX10_BUILD=1 -DADDR_NAVI12_BUILD=1 -DADDR_NAVI14_BUILD=1 -DADDR_NAVI21_BUILD=1 -DADDR_NAVI22_BUILD=1 -DADDR_NAVI23_BUILD=1 -DADDR_NAVI24_BUILD=1 -DADDR_REMBRANDT_BUILD=1 -DADDR_RAPHAEL_BUILD=1 -DADDR_MENDOCINO_BUILD=1 \
-                 -DADDR_GFX11_BUILD=1 -DADDR_NAVI31_BUILD=1 -DADDR_NAVI32_BUILD=1 -DADDR_NAVI33_BUILD=1 -DADDR_PHOENIX_BUILD=1
-ADDRLIB_FLAGS := $(ADDRLIB_DEFS) -Wno-unused-parameter -Wno-type-limits -Wno-missing-field-initializers -Wno-implicit-fallthrough -Wno-sign-compare -Wno-unused-but-set-variable
+ADDRLIB_FLAGS := -DLITTLEENDIAN_CPU=1 -include include/AMD/AmdGpuAddrlibConfig.hpp \
+                 -Wno-unused-parameter -Wno-type-limits -Wno-missing-field-initializers \
+                 -Wno-implicit-fallthrough -Wno-sign-compare -Wno-unused-but-set-variable
 
 ADDRLIB_SRCS := $(ADDRLIB_DIR)/src/addrinterface.cpp \
                 $(ADDRLIB_DIR)/src/core/addrobject.cpp \
@@ -48,11 +55,13 @@ $(TARGET): $(ALL_OBJS)
 
 $(OBJDIR)/%.o: $(SRCDIR)/%.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(ADDRLIB_DEFS) -c -o $@ $<
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 $(OBJDIR)/addrlib/%.o: $(ADDRLIB_DIR)/%.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) $(ADDRLIB_FLAGS) -c -o $@ $<
+	$(CXX) $(CXXFLAGS) $(AMD_GPU_BUILD_DEFS) $(ADDRLIB_FLAGS) -c -o $@ $<
+
+$(ADDRLIB_OBJS): include/AMD/AmdGpuAddrlibConfig.hpp
 
 -include $(DEPS)
 

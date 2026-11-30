@@ -30,6 +30,8 @@ namespace GPU::Amd
         device = handle;
         drmMajorVersion = major;
         drmMinorVersion = minor;
+        info.drmMajorVersion = major;
+        info.drmMinorVersion = minor;
 
         if (!info.query(fileDescriptor, device))
         {
