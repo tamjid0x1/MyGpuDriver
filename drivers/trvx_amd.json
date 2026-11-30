@@ -1,0 +1,8 @@
+{
+    "file_format_version": "1.0.0",
+    "ICD": {
+        "driver_name": "AMD (amdgpu)",
+        "library_path": "libtrvx_amd.so",
+        "api_version": "0.1.0"
+    }
+}

@@ -1,0 +1,8 @@
+{
+    "file_format_version": "1.0.0",
+    "ICD": {
+        "driver_name": "Intel (stub)",
+        "library_path": "libtrvx_intel.so",
+        "api_version": "0.1.0"
+    }
+}
