@@ -27,8 +27,6 @@ namespace GPU::Amd
     class CommandBuffer
     {
     public:
-        virtual ~CommandBuffer() = default;
-
         bool init(Device &device, QueueType queueType, uint64_t bufferSize = 64 * 1024, uint64_t desiredGpuAddress = 0);
         void destroy();
 
@@ -70,6 +68,10 @@ namespace GPU::Amd
         CommandChunk getCommandChunk() const
         {
             return CommandChunk{gpuVirtualAddress, recordedDwords};
+        }
+
+        QueueType getQueueType() const{
+            return queueType;
         }
 
     private:

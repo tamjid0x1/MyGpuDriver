@@ -38,25 +38,11 @@ namespace GPU::Amd
             return false;
         }
 
-        addressManager = AddressManager::create(info);
-        if ((addressManager == nullptr) || !addressManager->init(info))
-        {
-            fprintf(stderr, "amd_gpu_device: addressManager->init failed\n");
-            destroy();
-            return false;
-        }
-
         return true;
     }
 
     void Device::destroy()
     {
-        if (addressManager != nullptr)
-        {
-            addressManager->destroy();
-            delete addressManager;
-            addressManager = nullptr;
-        }
         if (device)
         {
             amdgpu_device_deinitialize(device);
