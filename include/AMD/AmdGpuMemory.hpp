@@ -159,5 +159,40 @@ namespace GPU
 
             bool discardPrt(Device &device, uint64_t size, uint64_t virtualAddress);
         }
+
+        class SparseBuffer
+        {
+        public:
+            bool init(Device &device, uint64_t size, MemoryType memoryType = MemoryType::Default);
+            // Wait for GPU work using this VA range to finish before destroying it.
+            bool destroy();
+
+            // Keep the backing buffer alive until this range is unbound or rebound, and all
+            // earlier GPU work using that binding has completed.
+            bool bind(Buffer &backingBuffer, uint64_t backingOffset,
+                      uint64_t sparseOffset, uint64_t size,
+                      BufferMapFlags mapFlags = static_cast<BufferMapFlags>(
+                          BufferMapFlags::MapReadable | BufferMapFlags::MapWritable));
+            bool unbind(uint64_t sparseOffset, uint64_t size);
+            bool isRangeCommitted(uint64_t sparseOffset, uint64_t size) const;
+
+            uint64_t getGpuVirtualAddress() const { return gpuVirtualAddress; }
+            uint64_t getSize() const { return size; }
+            uint32_t getPageSize() const { return pageSize; }
+            bool isInitialized() const { return device != nullptr; }
+
+        private:
+            bool validateRange(uint64_t offset, uint64_t size) const;
+
+            Device *device = nullptr;
+            VirtualAddressRangeHandle vaRange = {};
+            uint8_t *committedPages = nullptr;
+            uint64_t gpuVirtualAddress = 0;
+            uint64_t size = 0;
+            uint64_t pageCount = 0;
+            uint32_t pageSize = 0;
+            MemoryType memoryType = MemoryType::Default;
+            bool prtReserved = false;
+        };
     }
 }

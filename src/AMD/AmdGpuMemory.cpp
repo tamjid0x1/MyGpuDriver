@@ -2,6 +2,7 @@
 #include "AMD/AmdGpuDevice.hpp"
 #include <amdgpu.h>
 #include <amdgpu_drm.h>
+#include <cstdlib>
 #include <cstring>
 
 namespace GPU::Amd
@@ -368,5 +369,137 @@ namespace GPU::Amd
             }
             return true;
         }
+    }
+
+    bool SparseBuffer::init(Device &device, uint64_t size, MemoryType memoryType)
+    {
+        if (this->device && !destroy())
+            return false;
+
+        if (!device.info.hasSparse || size == 0)
+            return false;
+
+        const uint32_t pageSize = device.info.gartPageSize ? device.info.gartPageSize : 4096;
+        if ((pageSize & (pageSize - 1)) != 0 || size % pageSize != 0)
+            return false;
+
+        const uint64_t pageCount = size / pageSize;
+        uint8_t *committedPages = static_cast<uint8_t *>(calloc(pageCount, sizeof(uint8_t)));
+        if (!committedPages)
+            return false;
+
+        this->device = &device;
+        this->size = size;
+        this->pageSize = pageSize;
+        this->pageCount = pageCount;
+        this->memoryType = memoryType;
+        this->committedPages = committedPages;
+
+        if (!VirtualAddressSpace::allocateRange(device, size, pageSize, 0,
+                                                VirtualAddressRange::None,
+                                                gpuVirtualAddress, vaRange))
+        {
+            destroy();
+            return false;
+        }
+
+        if (!VirtualAddressSpace::reservePrt(device, size, gpuVirtualAddress, memoryType))
+        {
+            destroy();
+            return false;
+        }
+
+        prtReserved = true;
+        return true;
+    }
+
+    bool SparseBuffer::destroy()
+    {
+        if (prtReserved)
+        {
+            if (!VirtualAddressSpace::discardPrt(*device, size, gpuVirtualAddress))
+                return false;
+            prtReserved = false;
+        }
+
+        if (vaRange.isValid())
+        {
+            if (!VirtualAddressSpace::freeRange(vaRange))
+                return false;
+            vaRange = {};
+        }
+
+        free(committedPages);
+        committedPages = nullptr;
+        device = nullptr;
+        gpuVirtualAddress = 0;
+        size = 0;
+        pageCount = 0;
+        pageSize = 0;
+        memoryType = MemoryType::Default;
+        return true;
+    }
+
+    bool SparseBuffer::validateRange(uint64_t offset, uint64_t rangeSize) const
+    {
+        return device && rangeSize != 0 && offset <= size && rangeSize <= size - offset &&
+               offset % pageSize == 0 && rangeSize % pageSize == 0;
+    }
+
+    bool SparseBuffer::bind(Buffer &backingBuffer, uint64_t backingOffset,
+                            uint64_t sparseOffset, uint64_t rangeSize,
+                            BufferMapFlags mapFlags)
+    {
+        if (!validateRange(sparseOffset, rangeSize) ||
+            !backingBuffer.isValid() || backingBuffer.getDevice() != device ||
+            backingOffset % pageSize != 0 || backingOffset > backingBuffer.getSize() ||
+            rangeSize > backingBuffer.getSize() - backingOffset)
+            return false;
+
+        if (!VirtualAddressSpace::replacePrt(*device, backingBuffer.getHandle(), backingOffset,
+                                             rangeSize, gpuVirtualAddress + sparseOffset,
+                                             mapFlags, memoryType))
+            return false;
+
+        const uint64_t firstPage = sparseOffset / pageSize;
+        const uint64_t pageCount = rangeSize / pageSize;
+        for (uint64_t page = 0; page < pageCount; ++page)
+            committedPages[firstPage + page] = 1;
+
+        return true;
+    }
+
+    bool SparseBuffer::unbind(uint64_t sparseOffset, uint64_t rangeSize)
+    {
+        if (!validateRange(sparseOffset, rangeSize))
+            return false;
+
+        const BufferObjectHandle noBuffer = {};
+        if (!VirtualAddressSpace::replacePrt(*device, noBuffer, 0, rangeSize,
+                                             gpuVirtualAddress + sparseOffset,
+                                             BufferMapFlags::MapReadable, memoryType))
+            return false;
+
+        const uint64_t firstPage = sparseOffset / pageSize;
+        const uint64_t pageCount = rangeSize / pageSize;
+        for (uint64_t page = 0; page < pageCount; ++page)
+            committedPages[firstPage + page] = 0;
+
+        return true;
+    }
+
+    bool SparseBuffer::isRangeCommitted(uint64_t sparseOffset, uint64_t rangeSize) const
+    {
+        if (!validateRange(sparseOffset, rangeSize))
+            return false;
+
+        const uint64_t firstPage = sparseOffset / pageSize;
+        const uint64_t pageCount = rangeSize / pageSize;
+        for (uint64_t page = 0; page < pageCount; ++page)
+        {
+            if (!committedPages[firstPage + page])
+                return false;
+        }
+        return true;
     }
 }

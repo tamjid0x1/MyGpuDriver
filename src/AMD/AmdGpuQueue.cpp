@@ -1,5 +1,6 @@
 #include "AMD/AmdGpuQueue.hpp"
 #include "AMD/AmdGpuCommandBuffer.hpp"
+#include "AMD/AmdGpuTimelineSemaphore.hpp"
 #include "SmallBuffer.hpp"
 #include "UniqueSet.hpp"
 #include <amdgpu.h>
@@ -215,7 +216,31 @@ namespace GPU::Amd
 
     bool Queue::submit(const CommandBuffer &cmdBuffer, uint64_t &fenceSequence)
     {
-        if (cmdBuffer.isRecording())
+        return submit(cmdBuffer,
+                      static_cast<const TimelineSemaphorePoint *>(nullptr), 0,
+                      static_cast<const TimelineSemaphorePoint *>(nullptr), 0,
+                      fenceSequence);
+    }
+
+    bool Queue::submit(const CommandBuffer &cmdBuffer,
+                       TimelineSemaphore *waitSemaphore, uint64_t waitValue,
+                       TimelineSemaphore *signalSemaphore, uint64_t signalValue,
+                       uint64_t &fenceSequence)
+    {
+        TimelineSemaphorePoint waitPoint = {waitSemaphore, waitValue};
+        TimelineSemaphorePoint signalPoint = {signalSemaphore, signalValue};
+        return submit(cmdBuffer,
+                      waitSemaphore ? &waitPoint : nullptr, waitSemaphore ? 1 : 0,
+                      signalSemaphore ? &signalPoint : nullptr, signalSemaphore ? 1 : 0,
+                      fenceSequence);
+    }
+
+    bool Queue::submit(const CommandBuffer &cmdBuffer,
+                       const TimelineSemaphorePoint *waitPoints, uint32_t waitCount,
+                       const TimelineSemaphorePoint *signalPoints, uint32_t signalCount,
+                       uint64_t &fenceSequence)
+    {
+        if (cmdBuffer.isRecording() || (waitCount && !waitPoints) || (signalCount && !signalPoints))
         {
             return false;
         }
@@ -227,25 +252,52 @@ namespace GPU::Amd
         }
 
         const auto &refList = cmdBuffer.getReferencedBuffers();
-        return submit(&chunk, 1,
-                      const_cast<Buffer *const *>(refList.getSize() > 0 ? &refList[0] : nullptr),
-                      static_cast<uint32_t>(refList.getSize()),
-                      fenceSequence);
+        return submitInternal(&chunk, 1,
+                              const_cast<Buffer *const *>(refList.getSize() > 0 ? &refList[0] : nullptr),
+                              static_cast<uint32_t>(refList.getSize()),
+                              waitPoints, waitCount, signalPoints, signalCount,
+                              fenceSequence);
     }
 
     bool Queue::submit(const CommandChunk *chunks, uint32_t chunkCount,
                        Buffer *const *referencedBuffers, uint32_t bufferCount,
                        uint64_t &fenceSequence)
     {
-        if (chunks == nullptr || chunkCount == 0)
+        return submitInternal(chunks, chunkCount, referencedBuffers, bufferCount,
+                              nullptr, 0, nullptr, 0, fenceSequence);
+    }
+
+    bool Queue::submitInternal(const CommandChunk *chunks, uint32_t chunkCount,
+                               Buffer *const *referencedBuffers, uint32_t bufferCount,
+                               const TimelineSemaphorePoint *waitPoints, uint32_t waitCount,
+                               const TimelineSemaphorePoint *signalPoints, uint32_t signalCount,
+                               uint64_t &fenceSequence)
+    {
+        if (chunks == nullptr || chunkCount == 0 ||
+            (waitCount && waitPoints == nullptr) || (signalCount && signalPoints == nullptr))
         {
             return false;
+        }
+
+        for (uint32_t i = 0; i < waitCount; ++i)
+        {
+            if (waitPoints[i].semaphore == nullptr || !waitPoints[i].semaphore->isInitialized() ||
+                waitPoints[i].semaphore->device != device)
+                return false;
+        }
+        for (uint32_t i = 0; i < signalCount; ++i)
+        {
+            if (signalPoints[i].semaphore == nullptr || !signalPoints[i].semaphore->isInitialized() ||
+                signalPoints[i].semaphore->device != device)
+                return false;
         }
 
         // SmallBuffer keeps up to 16 chunks on the stack, allocating only if count > 16.
         // Stack-allocated chunks are automatically freed at scope exit with no manual delete[].
         SmallBuffer<drm_amdgpu_cs_chunk_ib, 16> ibDataArray(chunkCount);
-        SmallBuffer<drm_amdgpu_cs_chunk, 17> chunkArray(chunkCount + 1); // +1 for the optional BO_HANDLES chunk
+        SmallBuffer<drm_amdgpu_cs_chunk, 19> chunkArray(static_cast<size_t>(chunkCount) + 3);
+        SmallBuffer<drm_amdgpu_cs_chunk_syncobj, 8> timelineWaits(waitCount);
+        SmallBuffer<drm_amdgpu_cs_chunk_syncobj, 8> timelineSignals(signalCount);
 
         uint32_t hwIpType = convertQueueType(type);
 
@@ -284,6 +336,36 @@ namespace GPU::Amd
             chunkArray[i].chunk_id   = AMDGPU_CHUNK_ID_IB;
             chunkArray[i].length_dw  = sizeof(drm_amdgpu_cs_chunk_ib) / sizeof(uint32_t);
             chunkArray[i].chunk_data = reinterpret_cast<uint64_t>(&ibDataArray[i]);
+        }
+
+        uint32_t totalChunks = chunkCount;
+        if (waitCount)
+        {
+            for (uint32_t i = 0; i < waitCount; ++i)
+            {
+                timelineWaits[i] = {};
+                timelineWaits[i].handle = waitPoints[i].semaphore->syncObject;
+                timelineWaits[i].point = waitPoints[i].value;
+            }
+            chunkArray[totalChunks++] = {};
+            chunkArray[totalChunks - 1].chunk_id = AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_WAIT;
+            chunkArray[totalChunks - 1].length_dw = static_cast<uint32_t>(
+                waitCount * (sizeof(drm_amdgpu_cs_chunk_syncobj) / sizeof(uint32_t)));
+            chunkArray[totalChunks - 1].chunk_data = reinterpret_cast<uint64_t>(timelineWaits.data());
+        }
+        if (signalCount)
+        {
+            for (uint32_t i = 0; i < signalCount; ++i)
+            {
+                timelineSignals[i] = {};
+                timelineSignals[i].handle = signalPoints[i].semaphore->syncObject;
+                timelineSignals[i].point = signalPoints[i].value;
+            }
+            chunkArray[totalChunks++] = {};
+            chunkArray[totalChunks - 1].chunk_id = AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_SIGNAL;
+            chunkArray[totalChunks - 1].length_dw = static_cast<uint32_t>(
+                signalCount * (sizeof(drm_amdgpu_cs_chunk_syncobj) / sizeof(uint32_t)));
+            chunkArray[totalChunks - 1].chunk_data = reinterpret_cast<uint64_t>(timelineSignals.data());
         }
 
         // Rebuild cached KMS handles if residency changed
@@ -342,7 +424,6 @@ namespace GPU::Amd
             ? static_cast<uint32_t>(uniqueKmsHandles.getSize())
             : static_cast<uint32_t>(cachedResidentKmsHandles.getSize());
 
-        uint32_t totalChunks = chunkCount;
         SmallBuffer<drm_amdgpu_bo_list_entry, 16> boEntries(boCount);
         drm_amdgpu_bo_list_in boListIn = {};
 

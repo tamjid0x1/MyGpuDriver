@@ -52,6 +52,13 @@ namespace GPU
         inline constexpr uint64_t secondToNanosecondFactor = 1000ULL * 1000ULL * 1000ULL;
 
         class CommandBuffer;
+        class TimelineSemaphore;
+
+        struct TimelineSemaphorePoint
+        {
+            TimelineSemaphore *semaphore = nullptr;
+            uint64_t value = 0;
+        };
 
         class Queue
         {
@@ -64,6 +71,14 @@ namespace GPU
                         uint64_t &fenceSequence);
             bool submit(const CommandChunk *chunks, uint32_t chunkCount, uint64_t &fenceSequence);
             bool submit(const CommandBuffer &cmdBuffer, uint64_t &fenceSequence);
+            bool submit(const CommandBuffer &cmdBuffer,
+                        TimelineSemaphore *waitSemaphore, uint64_t waitValue,
+                        TimelineSemaphore *signalSemaphore, uint64_t signalValue,
+                        uint64_t &fenceSequence);
+            bool submit(const CommandBuffer &cmdBuffer,
+                        const TimelineSemaphorePoint *waitPoints, uint32_t waitCount,
+                        const TimelineSemaphorePoint *signalPoints, uint32_t signalCount,
+                        uint64_t &fenceSequence);
             bool fenceSignaled(uint64_t fenceSequence, bool &signaled);
             bool waitFence(uint64_t fenceSequence, uint64_t timeoutNanoseconds);
             bool waitIdle(uint64_t timeoutNanoseconds = 1ULL * secondToNanosecondFactor);
@@ -101,6 +116,12 @@ namespace GPU
             }
 
         private:
+            bool submitInternal(const CommandChunk *chunks, uint32_t chunkCount,
+                                Buffer *const *referencedBuffers, uint32_t bufferCount,
+                                const TimelineSemaphorePoint *waitPoints, uint32_t waitCount,
+                                const TimelineSemaphorePoint *signalPoints, uint32_t signalCount,
+                                uint64_t &fenceSequence);
+
             Device *device = nullptr;
             void *contextHandle = nullptr;
             QueueType type;
